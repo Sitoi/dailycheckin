@@ -15,16 +15,43 @@ def message2server(sckey, content):
     requests.post(url=f"https://sc.ftqq.com/{sckey}.send", data=data)
 
 
+SERVERCHAN_MAX_PATTERN = re.compile(r"^scx-([1-9][0-9]{0,19})-(.+)\Z")
+SERVERCHAN_SC3_PATTERN = re.compile(r"^sctp(\d+)t")
+
+
+def _resolve_serverchan_endpoint(sendkey: str) -> tuple[str, str, str]:
+    if not isinstance(sendkey, str):
+        raise ValueError("Server 酱 SendKey 必须为字符串")
+    normalized_key = sendkey.strip()
+    if not normalized_key:
+        raise ValueError("Server 酱 SendKey 不能为空")
+
+    if normalized_key.startswith("scx-"):
+        if match := SERVERCHAN_MAX_PATTERN.match(normalized_key):
+            uid = match.group(1)
+            return "max", f"https://{uid}.max.ft07.com/{normalized_key}.send", "Server 酱 Max 推送开始"
+        raise ValueError("Server 酱 Max SendKey 格式无效")
+
+    if normalized_key.startswith("sctp"):
+        if match := SERVERCHAN_SC3_PATTERN.match(normalized_key):
+            sc3uid = match.group(1)
+            return "sc3", f"https://{sc3uid}.push.ft07.com/send/{normalized_key}.send", "Server 酱³ 推送开始"
+        raise ValueError("Server 酱³ SendKey 格式无效")
+
+    return "turbo", f"https://sctapi.ftqq.com/{normalized_key}.send", "server 酱 Turbo 推送开始"
+
+
 def message2server_turbo(sendkey, content):
+    channel, url, start_msg = _resolve_serverchan_endpoint(sendkey)
     data = {"text": "每日签到", "desp": content.replace("\n", "\n\n")}
-    if match := re.match(r"^sctp(\d+)t", sendkey):
-        sc3uid = match.group(1)
-        print("Server 酱³ 推送开始")
-        url = f"https://{sc3uid}.push.ft07.com/send/{sendkey}.send?tags=DailyCheckin"
+    print(start_msg)
+    if channel == "sc3":
+        requests.post(url=url, params={"tags": "DailyCheckin"}, data=data)
+    elif channel == "max":
+        data["tags"] = "DailyCheckin"
+        requests.post(url=url, data=data)
     else:
-        print("server 酱 Turbo 推送开始")
-        url = f"https://sctapi.ftqq.com/{sendkey}.send"
-    requests.post(url=url, data=data)
+        requests.post(url=url, data=data)
 
 
 def message2coolpush(
@@ -351,7 +378,11 @@ def push_message(content_list: list, notice_info: dict):
             try:
                 message2server_turbo(sendkey=sendkey, content=message)
             except Exception as e:
-                print("Server Turbo 推送失败", e)
+                err_msg = str(e)
+                raw_key = sendkey.strip() if isinstance(sendkey, str) else ""
+                if raw_key and raw_key in err_msg:
+                    err_msg = err_msg.replace(raw_key, "***")
+                print("Server Turbo 推送失败", err_msg)
         if qywx_key:
             try:
                 message2qywxrobot(qywx_key=qywx_key, content=message)
